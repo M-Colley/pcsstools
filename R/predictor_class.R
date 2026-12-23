@@ -37,16 +37,38 @@ new_predictor <- function(f = function() {}, predictor_type = character(),
 
 validate_predictor <- function(x) {
   stopifnot(is.function(x$f))
-  stopifnot(is.character(x$predictor_type))
+  if (!is.character(x$predictor_type) || length(x$predictor_type) != 1L ||
+      !(x$predictor_type %in% c("discrete", "continuous"))) {
+    stop(
+      'Invalid argument to predictor_type ',
+      '(Currently supports "discrete" and "continuous")'
+    )
+  }
 
   if (x$predictor_type == "discrete") {
-    stopifnot(is.vector(x$support))
-  } else if (x$predictor_type == "continuous") {
-    stopifnot(is.double(x$lb), is.double(x$ub))
+    if (!is.numeric(x$support) || length(x$support) < 1L ||
+        !all(is.finite(x$support))) {
+      stop("`support` must be a non-empty numeric vector of finite values.")
+    }
   } else {
-    stop(
-      'Invalid argument to predictor_type (Currently supports "discrete" and "continuous"'
-      )
+    if (!is.numeric(x$lb) || length(x$lb) != 1L || is.na(x$lb) ||
+        !is.numeric(x$ub) || length(x$ub) != 1L || is.na(x$ub) ||
+        x$lb >= x$ub) {
+      stop("`lb` and `ub` must be single numeric values with `lb < ub`.")
+    }
+  }
+}
+
+validate_scalar_numeric <- function(x, name) {
+  if (missing(x) || !is.numeric(x) || length(x) != 1L || !is.finite(x)) {
+    stop(paste0("`", name, "` must be a single finite numeric value."))
+  }
+}
+
+validate_probability <- function(x, name) {
+  validate_scalar_numeric(x, name)
+  if (x < 0 || x > 1) {
+    stop(paste0("`", name, "` must be between 0 and 1."))
   }
 }
 
@@ -66,6 +88,12 @@ validate_predictor <- function(x) {
 #' new_predictor_normal(mean = 10, sd = 1)
 #' @export
 new_predictor_normal <- function(mean, sd) {
+  validate_scalar_numeric(mean, "mean")
+  validate_scalar_numeric(sd, "sd")
+  if (sd <= 0) {
+    stop("`sd` must be strictly positive.")
+  }
+
   new_predictor(
     f = function(x0) dnorm(x0, mean = mean, sd = sd),
     predictor_type = "continuous", lb = -Inf, ub = Inf
@@ -84,6 +112,13 @@ new_predictor_normal <- function(mean, sd) {
 #' new_predictor_snp(maf = 0.3)
 #' @export
 new_predictor_snp <- function(maf) {
+  validate_probability(maf, "maf")
+  if (maf > 0.5) {
+    warning(
+      "`maf` is greater than 0.5; minor allele frequency is typically in [0, 0.5]."
+    )
+  }
+
   new_predictor(
     f = function(x0) dbinom(x0, size = 2, prob = maf),
     predictor_type = "discrete", support = 0:2
@@ -104,6 +139,8 @@ new_predictor_snp <- function(maf) {
 #' new_predictor_binary(p = 0.75)
 #' @export
 new_predictor_binary <- function(p) {
+  validate_probability(p, "p")
+
   new_predictor(
     f = function(x0) dbinom(x0, size = 1, prob = p),
     predictor_type = "discrete", support = 0:1
